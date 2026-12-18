@@ -154,7 +154,7 @@ func TestConnDeadlines(t *testing.T) {
 	candidate.conn = pc
 
 	agent := &Agent{buf: buf, loop: loop}
-	agent.selectedPair.Store(&CandidatePair{Local: candidate})
+	agent.publishSelectedPair(&CandidatePair{Local: candidate})
 
 	conn := &Conn{agent: agent}
 
@@ -742,7 +742,7 @@ func TestConnWriteDoesNotAllocateOverStandardPacketConn(t *testing.T) {
 	local, remote := newCandidate(19000), newCandidate(19001)
 	local.conn = &discardPacketConn{}
 
-	agent.selectedPair.Store(newCandidatePair(local, remote, false))
+	agent.publishSelectedPair(newCandidatePair(local, remote, false))
 
 	conn := &Conn{agent: agent}
 	packet := make([]byte, 1200)

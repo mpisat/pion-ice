@@ -2481,7 +2481,7 @@ func TestValidateSelectedPairTransitions(t *testing.T) {
 
 	remote.setLastReceived(time.Now().Add(-3 * time.Second))
 
-	agent.selectedPair.Store(newCandidatePair(local, remote, true))
+	agent.publishSelectedPair(newCandidatePair(local, remote, true))
 
 	require.True(t, agent.validateSelectedPair())
 	require.Equal(t, ConnectionStateDisconnected, agent.connectionState)

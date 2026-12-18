@@ -129,7 +129,7 @@ type Agent struct {
 	selectorLock sync.RWMutex
 	selector     pairCandidateSelector
 
-	selectedPair atomic.Value // *CandidatePair
+	selectedPair atomic.Pointer[selectedCandidatePair]
 
 	urls                   []*stun.URI
 	networkTypes           []NetworkType
@@ -551,6 +551,8 @@ func newAgentWithConfig(agent *Agent, opts ...AgentOption) (*Agent, error) {
 		}
 
 		agent.closeMulticastConn()
+		// A closed agent has no selected pair; publishing it ends the generation.
+		agent.setSelectedPair(nil)
 		agent.updateConnectionState(ConnectionStateClosed)
 	})
 
@@ -772,17 +774,47 @@ func (a *Agent) updateConnectionState(newState ConnectionState) {
 	}
 }
 
+// selectedCandidatePair is published in a single atomic store on the agent loop.
+type selectedCandidatePair struct {
+	pair       *CandidatePair
+	generation uint64
+}
+
+func (a *Agent) publishSelectedPair(pair *CandidatePair) {
+	var previous *CandidatePair
+	var generation uint64
+	if current := a.selectedPair.Load(); current != nil {
+		previous, generation = current.pair, current.generation
+	}
+	if previous == pair {
+		return
+	}
+	if !previous.equal(pair) {
+		generation++
+	}
+	a.selectedPair.Store(&selectedCandidatePair{pair: pair, generation: generation})
+}
+
+// SelectedCandidatePairGeneration gives the published path generation and
+// whether that same snapshot has a selected pair.
+func (a *Agent) SelectedCandidatePairGeneration() (uint64, bool) {
+	selected := a.selectedPair.Load()
+	if selected == nil {
+		return 0, false
+	}
+	return selected.generation, selected.pair != nil
+}
+
 func (a *Agent) setSelectedPair(pair *CandidatePair) {
 	if pair == nil {
-		var nilPair *CandidatePair
-		a.selectedPair.Store(nilPair)
+		a.publishSelectedPair(nil)
 		a.log.Tracef("Unset selected candidate pair")
 
 		return
 	}
 
 	pair.nominated = true
-	a.selectedPair.Store(pair)
+	a.publishSelectedPair(pair)
 	a.log.Tracef("Set selected candidate pair: %s", pair)
 
 	// Signal connected: notify any Connect() calls waiting on onConnected
@@ -2127,8 +2159,8 @@ func (a *Agent) GetSelectedCandidatePair() (*CandidatePair, error) {
 }
 
 func (a *Agent) getSelectedPair() *CandidatePair {
-	if selectedPair, ok := a.selectedPair.Load().(*CandidatePair); ok {
-		return selectedPair
+	if selected := a.selectedPair.Load(); selected != nil {
+		return selected.pair
 	}
 
 	return nil
